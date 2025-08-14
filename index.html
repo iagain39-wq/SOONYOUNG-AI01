@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>마음AI</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- face-api.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+    <!-- Google Fonts (귀여운 글씨체) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        /* 기본 폰트 및 스타일링 */
+        body {
+            font-family: 'Gaegu', cursive;
+            background: linear-gradient(to bottom right, #e0f2f1, #e3f2fd); /* 평온한 배경 그라데이션 */
+        }
+        /* 미디어 컨테이너와 캔버스 스타일 */
+        #mediaContainer {
+            position: relative;
+            width: 100%;
+            margin: auto;
+            border-radius: 0.75rem; /* 더 둥글게 */
+            overflow: hidden;
+            background-color: #e5e7eb;
+        }
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        /* 로딩 스피너 애니메이션 */
+        .loader {
+            border: 5px solid #f3f3f3;
+            border-top: 5px solid #60a5fa; /* 파스텔톤 파란색 */
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <div class="bg-white/80 backdrop-blur-sm p-6 sm:p-8 rounded-3xl shadow-2xl w-full max-w-5xl">
+        <h1 class="text-5xl sm:text-6xl font-bold text-gray-700 mb-8 text-center" style="font-weight: 700;">마음AI</h1>
+
+        <!-- 로딩 상태 표시 -->
+        <div id="loading" class="flex flex-col items-center justify-center my-8">
+            <div class="loader"></div>
+            <p id="loadingMessage" class="mt-4 text-gray-600 text-xl">AI 친구를 불러오는 중이에요...</p>
+        </div>
+
+        <!-- 메인 컨텐츠 영역 (2단 레이아웃) -->
+        <div id="mainContent" class="hidden grid grid-cols-1 md:grid-cols-2 gap-8">
+            
+            <!-- 1단계: 준비 -->
+            <div class="flex flex-col items-center p-6 bg-white/70 rounded-2xl shadow-lg">
+                <h2 class="text-3xl font-semibold text-gray-700 mb-6" style="font-weight: 700;">1단계: 준비해주세요</h2>
+                <div class="flex flex-col gap-4 w-full max-w-xs">
+                    <label for="imageUpload" class="cursor-pointer bg-blue-400 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition-transform transform hover:scale-105 text-center text-lg">
+                        🖼️ 사진 올리기
+                    </label>
+                    <input type="file" id="imageUpload" class="hidden" accept="image/*">
+                    <button id="startCamera" class="bg-green-400 hover:bg-green-500 text-white font-bold py-3 px-4 rounded-xl transition-transform transform hover:scale-105 text-lg">
+                        📷 카메라 시작
+                    </button>
+                </div>
+                 <div id="mediaContainer" class="mt-6 w-full aspect-video">
+                    <video id="video" class="w-full h-full object-cover" autoplay muted playsinline></video>
+                    <img id="image" src="" alt="Uploaded Image" class="hidden w-full h-auto rounded-lg"/>
+                </div>
+            </div>
+
+            <!-- 2단계: 분석 결과 -->
+            <div class="flex flex-col p-6 bg-blue-50/80 rounded-2xl shadow-lg">
+                <h2 class="text-3xl font-semibold text-gray-700 mb-6 text-center" style="font-weight: 700;">2단계: 분석 결과</h2>
+                <div id="result" class="space-y-4">
+                    <p class="text-gray-500 text-center text-lg">어떤 표정을 짓고 있나요? 분석을 시작해봐요!</p>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // DOM 요소 가져오기
+        const video = document.getElementById('video');
+        const image = document.getElementById('image');
+        const imageUpload = document.getElementById('imageUpload');
+        const startCameraBtn = document.getElementById('startCamera');
+        const loadingDiv = document.getElementById('loading');
+        const loadingMessage = document.getElementById('loadingMessage');
+        const mainContent = document.getElementById('mainContent');
+        const mediaContainer = document.getElementById('mediaContainer');
+        const resultDiv = document.getElementById('result');
+
+        // 감정 및 조언 맵
+        const emotionMap = {
+            neutral: '😐 아무런 표정이 아니에요', happy: '😄 행복해 보여요', sad: '😢 조금 슬퍼 보여요',
+            angry: '😠 화가 났나요?', fearful: '😨 무서운 일이 있었나요?', disgusted: '🤢 기분이 안 좋아 보여요',
+            surprised: '😲 깜짝 놀랐군요!',
+        };
+        const adviceMap = {
+            happy: "그 미소, 정말 멋져요! 오늘 하루도 행복한 일들로 가득 채워보세요.",
+            sad: "괜찮아요, 슬픈 감정도 소중한 내 감정의 일부예요. 잠시 좋아하는 음악을 듣거나 산책하며 기분을 전환해보는 건 어떨까요?",
+            angry: "화가 날 땐 잠시 심호흡을 해보세요. 천천히 숨을 들이쉬고 내쉬면 마음이 한결 편안해질 거예요.",
+            neutral: "평온한 모습이네요. 이 여유를 즐기며 잠시 명상의 시간을 가져보는 것도 좋아요.",
+            surprised: "무언가에 깜짝 놀라셨군요! 새로운 발견은 언제나 즐거운 일이죠. 호기심을 따라가 보세요.",
+            fearful: "두려운 마음이 드는 건 자연스러운 일이에요. 안전하고 편안한 곳에서 잠시 휴식을 취하세요.",
+            disgusted: "마음에 들지 않는 일이 있었나 봐요. 잠시 기분 좋은 향기를 맡거나 재미있는 영상을 보며 환기해보세요."
+        };
+
+        let stream;
+        let detectionInterval;
+
+        // AI 모델 로드
+        async function loadModels() {
+            const MODEL_URL = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
+            try {
+                await Promise.all([
+                    faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+                    faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+                    faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+                    faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL)
+                ]);
+                loadingDiv.classList.add('hidden');
+                mainContent.classList.remove('hidden');
+            } catch (error) {
+                console.error("모델 로딩 실패:", error);
+                loadingMessage.textContent = "모델 로딩에 실패했어요. 새로고침 해주세요.";
+            }
+        }
+        loadModels();
+
+        // 스트림 중지
+        function stopVideoStream() {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                video.srcObject = null;
+                stream = null;
+            }
+            if (detectionInterval) {
+                clearInterval(detectionInterval);
+                detectionInterval = null;
+            }
+        }
+        
+        // 카메라 시작
+        startCameraBtn.addEventListener('click', async () => {
+            stopVideoStream();
+            clearPreviousResults();
+            image.classList.add('hidden');
+            video.classList.remove('hidden');
+            resultDiv.innerHTML = '<p class="text-gray-500 text-center text-lg">카메라를 보고 표정을 지어보세요!</p>';
+
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ video: {} });
+                video.srcObject = stream;
+            } catch (err) {
+                console.error("카메라 접근 오류:", err);
+                resultDiv.innerHTML = '<p class="text-red-500 text-center text-lg">카메라에 접근할 수 없어요. 권한을 확인해주세요.</p>';
+            }
+        });
+
+        // 이미지 업로드
+        imageUpload.addEventListener('change', async () => {
+            stopVideoStream();
+            clearPreviousResults();
+            video.classList.add('hidden');
+            
+            const file = imageUpload.files[0];
+            if (file) {
+                const imageUrl = URL.createObjectURL(file);
+                image.src = imageUrl;
+                image.classList.remove('hidden');
+                resultDiv.innerHTML = '<p class="text-gray-500 text-center text-lg">사진을 분석하고 있어요...</p>';
+
+                image.onload = () => {
+                    detectEmotions(image);
+                };
+            }
+        });
+
+        // 비디오 감지 시작
+        video.addEventListener('play', () => {
+            const canvas = faceapi.createCanvasFromMedia(video);
+            mediaContainer.append(canvas);
+            const displaySize = { width: video.clientWidth, height: video.clientHeight };
+            faceapi.matchDimensions(canvas, displaySize);
+
+            detectionInterval = setInterval(async () => {
+                const detections = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceExpressions();
+                const resizedDetections = faceapi.resizeResults(detections, displaySize);
+                
+                canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+                
+                if (resizedDetections.length > 0) {
+                    faceapi.draw.drawDetections(canvas, resizedDetections);
+                    updateEmotionResult(resizedDetections[0].expressions);
+                } else {
+                    resultDiv.innerHTML = '<p class="text-gray-500 text-center text-lg">얼굴을 찾고 있어요...</p>';
+                }
+            }, 200);
+        });
+
+        // 이미지 감정 분석
+        async function detectEmotions(input) {
+            const canvas = faceapi.createCanvasFromMedia(input);
+            const existingCanvas = mediaContainer.querySelector('canvas');
+            if (existingCanvas) existingCanvas.remove();
+            mediaContainer.append(canvas);
+
+            const displaySize = { width: input.clientWidth, height: input.clientHeight };
+            faceapi.matchDimensions(canvas, displaySize);
+
+            const detections = await faceapi.detectAllFaces(input, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceExpressions();
+            const resizedDetections = faceapi.resizeResults(detections, displaySize);
+            
+            canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+            if (resizedDetections.length > 0) {
+                faceapi.draw.drawDetections(canvas, resizedDetections);
+                updateEmotionResult(resizedDetections[0].expressions);
+            } else {
+                resultDiv.innerHTML = '<p class="text-red-500 text-center text-lg">사진에서 얼굴을 찾을 수 없었어요.</p>';
+            }
+        }
+
+        // 결과 업데이트
+        function updateEmotionResult(expressions) {
+            if (!expressions) return;
+
+            resultDiv.innerHTML = ''; // 이전 결과 초기화
+
+            // 감정 목록 생성 (상위 5개)
+            const emotionsList = Object.entries(expressions)
+                .map(([emotion, confidence]) => ({
+                    emotion: emotionMap[emotion] || emotion,
+                    confidence: (confidence * 100).toFixed(1)
+                }))
+                .sort((a, b) => b.confidence - a.confidence)
+                .slice(0, 5); // 최대 5개까지만 표시
+            
+            const primaryEmotionKey = Object.keys(expressions).reduce((a, b) => expressions[a] > expressions[b] ? a : b);
+            
+            // 감정 퍼센트 표시
+            const listContainer = document.createElement('div');
+            listContainer.className = 'space-y-2 text-lg';
+            emotionsList.forEach(item => {
+                const emotionEl = document.createElement('div');
+                emotionEl.className = 'flex justify-between items-center bg-white/80 p-3 rounded-xl shadow-sm';
+                emotionEl.innerHTML = `
+                    <span class="font-medium text-gray-700">${item.emotion}</span>
+                    <span class="font-bold text-blue-500">${item.confidence}%</span>
+                `;
+                listContainer.appendChild(emotionEl);
+            });
+            resultDiv.appendChild(listContainer);
+
+            // 조언 표시
+            const adviceEl = document.createElement('div');
+            adviceEl.className = 'mt-6 p-4 bg-green-100/80 border-l-4 border-green-400 rounded-r-lg';
+            adviceEl.innerHTML = `
+                <h3 class="font-bold text-green-800 text-xl" style="font-weight: 700;">마음AI의 조언</h3>
+                <p class="text-green-700 mt-1 text-lg">${adviceMap[primaryEmotionKey] || "오늘도 멋진 하루 보내세요!"}</p>
+            `;
+            resultDiv.appendChild(adviceEl);
+        }
+
+        // 이전 결과 초기화
+        function clearPreviousResults() {
+            resultDiv.innerHTML = '<p class="text-gray-500 text-center text-lg">어떤 표정을 짓고 있나요? 분석을 시작해봐요!</p>';
+            const existingCanvas = mediaContainer.querySelector('canvas');
+            if (existingCanvas) {
+                existingCanvas.remove();
+            }
+        }
+    </script>
+</body>
+</html>
